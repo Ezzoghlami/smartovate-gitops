@@ -4,7 +4,7 @@
 
 This repository is the **GitOps source of truth** for the EKSMEDZ project: every Helm chart, Kubernetes manifest and configuration file here is continuously synced onto the cluster by ArgoCD. Nothing in production is ever changed by hand — a `git push` is the only way to change the state of the platform.
 
-📄 Built during a 2-month DevOps internship at [SMARTOVATE](https://smartovate.com). Full write-up (architecture, incidents, decisions) in the [internship report](#) *(add link here)*.
+📄 Built during a 2-month DevOps internship at [SMARTOVATE](https://smartovate.com).
 
 ---
 
