@@ -1,87 +1,141 @@
-# EKSMEDZ — GitOps Repository
+# Smartovate GitOps
 
-> Production-grade GitOps configuration for a 7-microservice platform running on Amazon EKS, deployed and reconciled automatically by ArgoCD.
+> GitOps repository for an Amazon EKS microservices platform, using Helm and Argo CD to describe application delivery and supporting platform capabilities.
 
-This repository is the **GitOps source of truth** for the EKSMEDZ project: every Helm chart, Kubernetes manifest and configuration file here is continuously synced onto the cluster by ArgoCD. Nothing in production is ever changed by hand — a `git push` is the only way to change the state of the platform.
+<p align="center">
+  <img alt="Amazon EKS" src="https://img.shields.io/badge/Amazon-EKS-FF9900?logo=amazoneks&logoColor=white">
+  <img alt="Kubernetes" src="https://img.shields.io/badge/Kubernetes-1.31-326CE5?logo=kubernetes&logoColor=white">
+  <img alt="Helm" src="https://img.shields.io/badge/Helm-3-0F1689?logo=helm&logoColor=white">
+  <img alt="Argo CD" src="https://img.shields.io/badge/Argo_CD-ApplicationSet-EF7B4D?logo=argo&logoColor=white">
+  <img alt="Linkerd" src="https://img.shields.io/badge/Linkerd-Service_Mesh-2BEDA7?logo=linkerd&logoColor=black">
+  <img alt="AWS" src="https://img.shields.io/badge/AWS-Cloud-232F3E?logo=amazonaws&logoColor=white">
+</p>
 
-📄 Built during a 2-month DevOps internship at [SMARTOVATE](https://smartovate.com).
+## Overview
 
----
+Smartovate GitOps is the configuration repository for the EKSMEDZ microservices platform developed during a DevOps internship at [SMARTOVATE](https://smartovate.com).
 
-## 🏗️ Architecture
+It stores Helm charts and Kubernetes resources intended to describe application deployment, environment-specific configuration, progressive delivery, secrets integration, network controls, observability and backup scheduling on Amazon EKS.
 
-A cloud-native application composed of **7 Spring Boot microservices** (based on [Spring PetClinic](https://github.com/spring-petclinic/spring-petclinic-microservices)), deployed across **3 environments** (dev / staging / prod) on Amazon EKS:
+This repository is the **desired-state configuration source** for the resources it manages. Actual cluster health, synchronization status, deployment success and production readiness must be verified against the target cluster; they cannot be inferred from Git files alone.
 
-| Service | Role |
+## Platform at a glance
+
+| Capability | Repository implementation |
 |---|---|
-| `config-server` | Centralized configuration (Spring Cloud Config) |
-| `discovery-server` | Service discovery (Netflix Eureka) |
-| `api-gateway` | Public entry point / routing |
-| `customers-service` | Customer management |
-| `vets-service` | Veterinarian management |
-| `visits-service` | Visit management (deployed as an Argo Rollout — canary) |
-| `admin-server` | Spring Boot Admin monitoring UI |
-| `ai-incident-analyzer` | Self-hosted LLM (Ollama) service that generates root-cause incident analysis from Prometheus + Loki data |
+| Application workloads | Seven Spring Boot microservice Helm charts |
+| Environments | dev, staging and prod values and namespace configuration |
+| GitOps | Argo CD ApplicationSet with a matrix generator |
+| Progressive delivery | Argo Rollouts canary template for visits-service |
+| Service mesh | Linkerd configuration |
+| Secrets integration | External Secrets Operator with AWS Secrets Manager |
+| Workload isolation | Kubernetes NetworkPolicy manifests |
+| Access control | Kubernetes RBAC manifests |
+| Observability | Prometheus, Grafana, Loki and alert configuration |
+| Backup | Velero values and scheduled backup manifest |
+| AI incident analysis | Separate AI analyzer and Ollama Kubernetes manifests |
 
-## ⚙️ What's automated in this repo
+## Architecture
 
-- **GitOps deployment** — an ArgoCD `ApplicationSet` (matrix generator) deploys all 7 services across all 3 environments automatically (`applicationset-eksmedz.yaml`)
-- **Multi-environment configuration** — per-service, per-environment Helm `values-{env}.yaml` files, with `ResourceQuota` / `LimitRange` per namespace (`namespaces/`)
-- **Progressive delivery** — canary rollout strategy with automated, metrics-based rollback via Argo Rollouts
-- **Service mesh** — Linkerd injection config for automatic mTLS between services (`linkerd/`)
-- **Secrets management** — secrets pulled from AWS Secrets Manager via External Secrets Operator, never stored in Git (`cluster-secret-store.yaml`, `external-secret-db.yaml`)
-- **Security** — Network Policies enforcing default-deny with explicit allow rules (`network-policies.yaml`), RBAC with Viewer/Developer/Admin profiles (`rbac.yaml`, `rbac-developer-role.yaml`)
-- **HTTPS** — cert-manager + Let's Encrypt issuers for automated TLS certificates (`letsencrypt-*-issuer.yaml`)
-- **Reliability** — scheduled Velero backups with disaster-recovery configuration (`velero/`)
-- **Observability** — Prometheus, Grafana, Loki and CloudWatch Container Insights configuration (`monitoring/`)
+```mermaid
+flowchart TB
+    Git[Git repository: desired state]
+    Argo[Argo CD ApplicationSet]
+    Dev[eksmedz-dev]
+    Stage[eksmedz-staging]
+    Prod[eksmedz-prod]
+    Services[Seven Helm-managed services]
+    Rollouts[Argo Rollouts: visits canary]
+    Mesh[Linkerd service mesh]
+    Secrets[External Secrets Operator]
+    AWS[AWS Secrets Manager]
+    Obs[Prometheus / Grafana / Loki]
+    Backup[Velero]
 
-## 🧰 Tech Stack
-
-**Orchestration:** Amazon EKS, Kubernetes 1.31
-**Packaging:** Helm 3
-**GitOps:** ArgoCD (ApplicationSet)
-**Progressive delivery:** Argo Rollouts
-**Service mesh:** Linkerd
-**Security:** External Secrets Operator, AWS Secrets Manager, Network Policies, RBAC
-**Ingress / TLS:** ingress-nginx, cert-manager, Let's Encrypt
-**Observability:** Prometheus, Grafana, Loki, CloudWatch Container Insights
-**Backup / DR:** Velero
-**AI:** Ollama (self-hosted LLM) for automated incident triage
-
-> Infrastructure provisioning (VPC, EKS cluster, node groups, ECR) is managed separately as Terraform IaC.
-
-## 📁 Repository Structure
-
+    Git --> Argo
+    Argo --> Dev
+    Argo --> Stage
+    Argo --> Prod
+    Dev --> Services
+    Stage --> Services
+    Prod --> Services
+    Services --> Rollouts
+    Services --> Mesh
+    Secrets --> AWS
+    Obs -. observes .-> Services
+    Backup -. backs up configured resources .-> Services
 ```
+
+The diagram is a logical overview of the repository's intended platform. It is not a live topology or proof that all components are installed and healthy.
+
+## Application services
+
+The ApplicationSet currently defines seven chart paths and combines them with three environment values, producing up to 21 Argo CD Applications when its prerequisites and reconciliation are satisfied.
+
+| Service | Purpose |
+|---|---|
+| `config-server` | Centralized Spring configuration |
+| `discovery-server` | Service discovery |
+| `api-gateway` | API entry point and routing |
+| `customers-service` | Customer domain service |
+| `vets-service` | Veterinarian domain service |
+| `visits-service` | Visit domain service; includes an Argo Rollout template |
+| `admin-server` | Application administration and monitoring UI |
+
+The AI incident analyzer is stored separately under `ai-incident-analyzer/` with its own deployment and Ollama StatefulSet manifests. It is not one of the seven chart paths in the current ApplicationSet.
+
+## GitOps workflow
+
+1. A change is proposed through a branch and pull request.
+2. Reviewers inspect the manifests, environment values and security implications.
+3. After merge, Argo CD observes the configured Git revision.
+4. The ApplicationSet generates an Application for each service/environment combination.
+5. Argo CD reconciles the desired manifests with the target cluster according to the configured sync policy.
+6. For the visits service, the Rollout resource defines staged canary weights and an analysis template reference.
+
+The ApplicationSet enables automated sync, pruning and self-healing. These settings describe controller behavior; they do not guarantee that every sync succeeds or that every environment is currently healthy.
+
+## Repository structure
+
+```text
 smartovate-gitops/
-├── admin-server/              # Helm chart (values.yaml, values-{env}.yaml, templates/)
-├── api-gateway/
-├── config-server/
-├── customers-service/
-├── discovery-server/
-├── vets-service/
-├── visits-service/            # deployed as a Rollout (canary)
-├── ai-incident-analyzer/
-├── namespaces/                # ResourceQuota / LimitRange per environment
-├── monitoring/                # Prometheus / Grafana / Loki config
-├── velero/                    # Backup schedules
-├── linkerd/                   # Service mesh injection config
-├── applicationset-eksmedz.yaml
-├── network-policies.yaml
-├── rbac.yaml / rbac-developer-role.yaml
-├── cluster-secret-store.yaml / external-secret-db.yaml
-└── letsencrypt-prod-issuer.yaml / letsencrypt-staging-issuer.yaml
+├── admin-server/                 # Helm chart
+├── api-gateway/                  # Helm chart
+├── config-server/                # Helm chart
+├── customers-service/            # Helm chart
+├── discovery-server/             # Helm chart
+├── vets-service/                 # Helm chart
+├── visits-service/               # Helm chart + Rollout
+├── ai-incident-analyzer/         # Analyzer and Ollama manifests
+├── namespaces/                   # Environment namespace policies
+├── monitoring/                   # Monitoring and alert configuration
+├── velero/                       # Backup configuration
+├── linkerd/                      # Service mesh notes/configuration
+├── applicationset-eksmedz.yaml   # Service × environment generator
+├── cluster-secret-store.yaml     # External Secrets store
+├── external-secret-db.yaml       # Database secret mapping
+├── network-policies.yaml         # Network policy resources
+├── rbac.yaml                     # Viewer / developer / admin roles
+└── rbac-developer-role.yaml      # Additional developer role manifest
 ```
 
-## 🔄 GitOps Flow
+## Documentation
 
-```
-git push → ArgoCD detects change → Sync → EKS cluster reconciled
-```
+- [Architecture](docs/architecture.md)
+- [Deployment and operations](docs/deployment-guide.md)
+- [Security model and review notes](docs/security.md)
+- [Backup and disaster recovery](docs/disaster-recovery.md)
+- [Contributing](CONTRIBUTING.md)
 
-Every environment (`eksmedz-dev`, `eksmedz-staging`, `eksmedz-prod`) is `Healthy` and `Synced` by default, with `selfHeal` enabled — any manual `kubectl` change is automatically reverted to match Git.
+## Validation
 
----
+Before applying a change, validate the affected Helm charts and Kubernetes manifests. A suggested local workflow is documented in [Deployment and operations](docs/deployment-guide.md).
 
-**Author:** Mohamed Ezzoghlami — DevOps / Cloud Engineering
-Internship at SMARTOVATE (June–July 2026)
+No live cluster status is asserted here. To demonstrate a successful deployment, include dated Argo CD status, rollout status and relevant workload health evidence.
+
+## Project context
+
+Created during a two-month DevOps internship at SMARTOVATE (June–July 2026).
+
+**Author:** Mohamed Ezzoghlami — Cloud / DevOps Engineering
+
